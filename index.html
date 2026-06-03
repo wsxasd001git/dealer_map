@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Карта дилеров 2026</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f2f5; }
+
+    #header {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    }
+    #header h1 { font-size: 18px; font-weight: 600; letter-spacing: 0.3px; }
+    #header span { font-size: 13px; color: #a0aec0; margin-left: auto; }
+
+    #map { height: calc(100vh - 52px); width: 100%; }
+
+    .legend {
+      background: white;
+      padding: 14px 16px;
+      border-radius: 8px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+      font-size: 13px;
+      min-width: 180px;
+    }
+    .legend h4 { margin-bottom: 10px; font-size: 13px; color: #333; font-weight: 600; }
+    .legend-item { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: #444; }
+    .legend-box {
+      width: 18px; height: 18px; border-radius: 3px; flex-shrink: 0;
+      border: 1px solid rgba(0,0,0,0.2);
+    }
+
+    .leaflet-popup-content-wrapper {
+      border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+    }
+    .popup-title {
+      font-weight: 600;
+      font-size: 14px;
+      margin-bottom: 6px;
+      color: #1a1a2e;
+    }
+    .popup-dealers {
+      font-size: 12px;
+      color: #555;
+    }
+    .popup-dealer-tag {
+      display: inline-block;
+      background: #e8f4fd;
+      color: #2b6cb0;
+      border-radius: 4px;
+      padding: 2px 7px;
+      margin: 2px 2px 2px 0;
+      font-weight: 500;
+    }
+    .popup-no-dealer { color: #999; font-size: 12px; }
+  </style>
+</head>
+<body>
+
+<div id="header">
+  <h1>🗺 Карта дилеров 2026</h1>
+  <span id="stats"></span>
+</div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const DEALER_REGIONS = {
+  "Архангельская область": ["Стройтайм"],
+  "Башкортостан": ["ТСТ"],
+  "Вологодская область": ["Стройтайм"],
+  "Калининградская область": ["Стройтайм"],
+  "Кемеровская область": ["ПСП – Кузбасс"],
+  "Краснодарский край": ["ТСТ", "Маст"],
+  "Красноярский край": ["ТСТ", "СибТС"],
+  "Ленинградская область": ["Стройтайм", "НордСтар"],
+  "Москва": ["ТСТ"],
+  "Мурманская область": ["Стройтайм"],
+  "Нижегородская область": ["Абсолют-Инжиниринг"],
+  "Новгородская область": ["Стройтайм"],
+  "Новосибирская область": ["ТСТ"],
+  "Омская область": ["ТСТ"],
+  "Пермский край": ["ТСТ"],
+  "Псковская область": ["Стройтайм"],
+  "Республика Карелия": ["Стройтайм"],
+  "Республика Хакасия": ["СибТС"],
+  "Ростовская область": ["ТСТ", "Маст"],
+  "Самарская область": ["СНВК"],
+  "Санкт-Петербург": ["Стройтайм", "НордСтар", "ТСТ"],
+  "Саратовская область": ["Стройтайм"],
+  "Свердловская область": ["ТСТ"],
+  "Тамбовская область": ["Стройтайм"],
+  "Татарстан": ["Аир-Газ"],
+  "Тюменская область": ["ТСТ"],
+  "Удмуртская республика": ["ИТК"],
+  "Ханты-Мансийский автономный округ - Югра": ["ТСТ"],
+  "Челябинская область": ["ЦК СТС"],
+  "Ямало-Ненецкий автономный округ": ["ТСТ"]
+};
+
+// Unique dealers → color palette
+const DEALER_COLORS = {
+  "Стройтайм":           "#4299e1",
+  "НордСтар":            "#48bb78",
+  "ТСТ":                 "#ed8936",
+  "Абсолют-Инжиниринг":  "#9f7aea",
+  "СНВК":                "#f6ad55",
+  "Аир-Газ":             "#fc8181",
+  "ИТК":                 "#68d391",
+  "ЦК СТС":              "#76e4f7",
+  "ПСП – Кузбасс":       "#b794f4",
+  "СибТС":               "#fbb6ce",
+  "Маст":                "#f687b3",
+};
+
+const NO_DEALER_COLOR   = "#e2e8f0";
+const MULTI_DEALER_COLOR = "#2d3748";
+const BORDER_COLOR = "#718096";
+
+function getColor(regionName) {
+  const dealers = DEALER_REGIONS[regionName];
+  if (!dealers) return NO_DEALER_COLOR;
+  if (dealers.length === 1) return DEALER_COLORS[dealers[0]] || "#a0aec0";
+  return MULTI_DEALER_COLOR;
+}
+
+function style(feature) {
+  const color = getColor(feature.properties.name);
+  return {
+    fillColor: color,
+    fillOpacity: color === NO_DEALER_COLOR ? 0.35 : 0.75,
+    color: BORDER_COLOR,
+    weight: 0.8,
+  };
+}
+
+function highlightFeature(e) {
+  e.target.setStyle({ weight: 2, color: '#2d3748', fillOpacity: 0.9 });
+  e.target.bringToFront();
+}
+
+function resetHighlight(e, geojsonLayer) {
+  geojsonLayer.resetStyle(e.target);
+}
+
+const map = L.map('map', {
+  center: [65, 95],
+  zoom: 3,
+  minZoom: 2,
+  maxZoom: 10,
+});
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap © CARTO',
+  subdomains: 'abcd',
+}).addTo(map);
+
+let geojsonLayer;
+
+fetch('russia.geojson')
+  .then(r => r.json())
+  .then(data => {
+    geojsonLayer = L.geoJSON(data, {
+      style,
+      onEachFeature(feature, layer) {
+        const name = feature.properties.name;
+        const dealers = DEALER_REGIONS[name];
+
+        layer.on({
+          mouseover: highlightFeature,
+          mouseout: e => geojsonLayer.resetStyle(e.target),
+          click: e => {
+            let content = `<div class="popup-title">${name}</div>`;
+            if (dealers && dealers.length > 0) {
+              content += `<div class="popup-dealers">`;
+              content += dealers.map(d => `<span class="popup-dealer-tag">${d}</span>`).join('');
+              content += `</div>`;
+            } else {
+              content += `<div class="popup-no-dealer">Дилер не назначен</div>`;
+            }
+            layer.bindPopup(content).openPopup();
+          }
+        });
+
+        const tooltip = dealers
+          ? `${name}<br><small>${dealers.join(', ')}</small>`
+          : `${name}<br><small style="color:#999">Нет дилера</small>`;
+        layer.bindTooltip(tooltip, { sticky: true, opacity: 0.92 });
+      }
+    }).addTo(map);
+
+    // Stats
+    const total = data.features.length;
+    const covered = data.features.filter(f => DEALER_REGIONS[f.properties.name]).length;
+    document.getElementById('stats').textContent =
+      `Покрыто регионов: ${covered} из ${total}`;
+  });
+
+// Legend
+const legend = L.control({ position: 'bottomright' });
+legend.onAdd = () => {
+  const div = L.DomUtil.create('div', 'legend');
+  div.innerHTML = '<h4>Дилеры</h4>';
+
+  for (const [dealer, color] of Object.entries(DEALER_COLORS)) {
+    div.innerHTML += `
+      <div class="legend-item">
+        <div class="legend-box" style="background:${color}"></div>
+        ${dealer}
+      </div>`;
+  }
+  div.innerHTML += `
+    <div class="legend-item" style="margin-top:8px;border-top:1px solid #eee;padding-top:8px">
+      <div class="legend-box" style="background:${MULTI_DEALER_COLOR}"></div>
+      Несколько дилеров
+    </div>
+    <div class="legend-item">
+      <div class="legend-box" style="background:${NO_DEALER_COLOR};border-color:#ccc"></div>
+      Нет дилера
+    </div>`;
+  return div;
+};
+legend.addTo(map);
+</script>
+</body>
+</html>
